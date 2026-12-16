@@ -95,6 +95,22 @@ docker run --rm \
   local/mcp-jenkins:latest
 ```
 
+## Fixed-target Streamable HTTP behind a reverse proxy
+
+Run the server with read-only Jenkins tools on the Docker network shared with the reverse proxy. This example assumes the network is named `mcp-proxy` and that the local image includes `--fixed-target`.
+
+```bash
+docker run --rm --name mcp-jenkins --network mcp-proxy \
+  -e JENKINS_URL=https://ci.example.com/jenkins \
+  -e JENKINS_USERNAME=ci-reader \
+  local/mcp-jenkins:latest \
+  --transport streamable-http --fixed-target --read-only
+```
+
+Publish `/mcp` over HTTPS through the reverse proxy and keep the Jenkins MCP container on the private `mcp-proxy` network without publishing its port. Authenticate every MCP request at the proxy and authorize the caller to use the `ci-reader` account before forwarding. Return `401` for missing or invalid caller credentials and `403` for authenticated callers without access. `--read-only` limits the tools available, and the proxy controls who can use them. [MCP transport security guidance](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#security-warning)
+
+For authorized requests, forward to `http://mcp-jenkins:9887/mcp`. Replace any client-supplied `X-Jenkins-Password` with the `ci-reader` Jenkins API token from the proxy's secret store. Remove `X-Jenkins-URL` and `X-Jenkins-Username` before forwarding.
+
 ## Build Script Options
 
 The `bake.sh` script provides comprehensive build options using Docker Buildx Bake:

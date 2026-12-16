@@ -34,6 +34,7 @@ uvx mcp-jenkins --transport streamable-http
 | Argument                                                     | Description                                                                                                     | Required |
 |--------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------|----------|
 | `--env-file`                                                 | Path to a `.env` file to load configuration from. See [Environment Variables / .env file](#environment-variables--env-file) below. | No       |
+| `--fixed-target`                                             | For Streamable HTTP, require a server-configured HTTPS Jenkins URL and username and an API token on each request. See [Fixed-target mode](#fixed-target-mode). | No       |
 | `--jenkins-url`                                              | The URL of the Jenkins server. (Http app can set it via headers `x-jenkins-url`)                                | No       |
 | `--jenkins-username`                                         | The username for Jenkins authentication. (Http app can set it via headers `x-jenkins-username`) Set it together with the password, or leave both unset to access Jenkins anonymously. | No       |
 | `--jenkins-password`                                         | The password or API token for Jenkins authentication. (Http app can set it via headers `x-jenkins-password`) Set it together with the username, or leave both unset to access Jenkins anonymously: what the server can then do is decided by the anonymous user's permissions in Jenkins. | No       |
@@ -68,6 +69,16 @@ uvx mcp-jenkins --env-file /path/to/.env --transport streamable-http
 ```
 
 Values already set in the real environment take precedence over the `.env` file, and any `--jenkins-*` CLI flag takes precedence over both.
+
+## Fixed-target mode
+
+Start the server with `--transport streamable-http --fixed-target` and configure the Jenkins HTTPS base URL and username with `--jenkins-url` and `--jenkins-username` or `JENKINS_URL` and `JENKINS_USERNAME`. The URL can include a Jenkins context path, such as `https://ci.example.com/jenkins`. TLS certificate verification must be enabled.
+
+Send the Jenkins API token for that username in `X-Jenkins-Password` on every `/mcp` request, including initialization and tool discovery. The server returns `401` if the token is missing or blank and `400` for duplicate token headers or any `X-Jenkins-URL` or `X-Jenkins-Username` header. Each request that calls Jenkins gets its own client. The server ignores `--jenkins-password`, `JENKINS_PASSWORD`, and the session singleton setting in this mode. `/healthz` remains available without credentials.
+
+Jenkins redirects must stay on the configured HTTPS origin, with the same hostname and effective port. Each allowed hop uses the current request's token. Artifact downloads that redirect to a separate host fail in fixed-target mode.
+
+See the [read-only Docker example](docker/DOCKER.md#fixed-target-streamable-http-behind-a-reverse-proxy) for authenticating MCP callers at a reverse proxy and injecting the token.
 
 ## Configuration and Usage
 

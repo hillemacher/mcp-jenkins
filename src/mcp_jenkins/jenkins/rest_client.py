@@ -2,14 +2,14 @@ import json
 import re
 from functools import reduce
 from typing import Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
 from loguru import logger
-from requests import Response
+from requests import PreparedRequest, Response
 from requests.auth import HTTPBasicAuth
-from requests.exceptions import HTTPError
+from requests.exceptions import HTTPError, InvalidURL, RequestException
 
 from mcp_jenkins.jenkins import rest_endpoint
 from mcp_jenkins.jenkins.model.build import Artifact, Build, BuildReplay, PendingInput
@@ -22,6 +22,8 @@ from mcp_jenkins.jenkins.model.item import (
 from mcp_jenkins.jenkins.model.node import Node
 from mcp_jenkins.jenkins.model.queue import Queue, QueueItem
 
+_FIXED_TARGET_URL_ERROR = 'Fixed-target Jenkins requests require a valid HTTPS URL without embedded credentials.'
+
 
 class PendingInputsUnavailableError(ValueError):
     """The wfapi pending input endpoint is not available for a build.
@@ -30,6 +32,57 @@ class PendingInputsUnavailableError(ValueError):
     plugin is missing. Kept distinct from other ValueErrors (malformed responses, validation failures)
     so callers can degrade gracefully only when the endpoint itself is absent.
     """
+
+
+def _validate_https_url(url: str) -> tuple[str, tuple[str, int]]:
+    if any(char.isspace() or not char.isprintable() or char == '\\' for char in url):
+        raise InvalidURL(_FIXED_TARGET_URL_ERROR)
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+        normalized = PreparedRequest()
+        normalized.prepare_url(url, None)
+        canonical = urlsplit(normalized.url)
+        canonical_port = canonical.port
+    except (ValueError, RequestException):
+        raise InvalidURL(_FIXED_TARGET_URL_ERROR) from None
+    if (
+        canonical.scheme != 'https'
+        or not canonical.hostname
+        or canonical.username is not None
+        or parts.username is not None
+        or port == 0
+    ):
+        raise InvalidURL(_FIXED_TARGET_URL_ERROR)
+    return normalized.url, (canonical.hostname, canonical_port or 443)
+
+
+class _FixedTargetSession(requests.Session):
+    def __init__(self, url: str, auth: HTTPBasicAuth) -> None:
+        super().__init__()
+        _, self._origin = _validate_https_url(url)
+        self.auth = auth
+
+    def get_redirect_target(self, response: Response) -> str | None:
+        try:
+            location = super().get_redirect_target(response)
+            if location:
+                parts = urlsplit(location)
+                if (parts.scheme or location.startswith('//')) and not parts.hostname:
+                    raise InvalidURL(_FIXED_TARGET_URL_ERROR)
+        except ValueError:
+            response.close()
+            raise InvalidURL(_FIXED_TARGET_URL_ERROR) from None
+        return location
+
+    def rebuild_auth(self, prepared_request: PreparedRequest, response: Response) -> None:
+        url, origin = _validate_https_url(prepared_request.url)
+        if origin != self._origin:
+            msg = 'Fixed-target Jenkins redirect leaves the configured HTTPS origin.'
+            raise InvalidURL(msg)
+        prepared_request.url = url
+        # Requests normally consults .netrc here. Each hop must use the caller's token.
+        self.auth(prepared_request)
 
 
 class Jenkins:
@@ -43,16 +96,23 @@ class Jenkins:
         password: str | None = None,
         timeout: int = 75,
         verify_ssl: bool = True,
+        fixed_target: bool = False,
     ) -> None:
         self.url = url
         self.timeout = timeout
 
         self._crumb_header = None
 
-        self._session = requests.Session()
-        # Without credentials no auth is set, so Jenkins applies anonymous permissions (unless ~/.netrc has the host).
-        if username and password:
-            self._session.auth = HTTPBasicAuth(username, password)
+        if fixed_target:
+            if not username or not password or not verify_ssl:
+                msg = 'Fixed-target Jenkins requires explicit credentials and TLS verification.'
+                raise ValueError(msg)
+            self._session = _FixedTargetSession(url, HTTPBasicAuth(username, password))
+        else:
+            self._session = requests.Session()
+            # Requests can fall back to ~/.netrc for a session without explicit credentials.
+            if username and password:
+                self._session.auth = HTTPBasicAuth(username, password)
         self._session.verify = verify_ssl
 
     def endpoint_url(self, endpoint: str) -> str:

@@ -1,4 +1,5 @@
 import pytest
+from starlette.requests import Request
 
 from mcp_jenkins.core.lifespan import jenkins, lifespan
 from mcp_jenkins.jenkins import Jenkins
@@ -60,6 +61,7 @@ class TestJenkins:
                     jenkins_password='password',
                     jenkins_timeout=5,
                     jenkins_verify_ssl=True,
+                    jenkins_fixed_target=False,
                     jenkins_session_singleton=False,
                 )
             )
@@ -191,3 +193,33 @@ class TestJenkins:
 
         assert jenkins(mock_ctx) == existing_jenkins
         mock_jenkins.assert_not_called()
+
+    @pytest.mark.parametrize('request_scope', [None, {'type': 'http'}])
+    def test_fixed_target_requires_a_validated_current_request(self, mock_jenkins, mock_ctx, request_scope):
+        context = mock_ctx.request_context
+        context.lifespan_context.jenkins_fixed_target = True
+        context.lifespan_context.jenkins_session_singleton = True
+        context.request = Request(request_scope) if request_scope is not None else None
+
+        with pytest.raises(RuntimeError, match='validated X-Jenkins-Password'):
+            jenkins(mock_ctx)
+
+        mock_jenkins.assert_not_called()
+
+    def test_fixed_target_reuses_the_client_within_a_request(self, mock_jenkins, mock_ctx):
+        context = mock_ctx.request_context
+        context.lifespan_context.jenkins_fixed_target = True
+        context.lifespan_context.jenkins_session_singleton = True
+        context.request = Request({'type': 'http', 'state': {'jenkins_token': 'request-token'}})
+
+        assert jenkins(mock_ctx) is mock_jenkins.return_value
+        assert jenkins(mock_ctx) is mock_jenkins.return_value
+        assert context.request.state.jenkins_client is mock_jenkins.return_value
+        mock_jenkins.assert_called_once_with(
+            url='https://jenkins.example.com',
+            username='username',
+            password='request-token',
+            timeout=5,
+            verify_ssl=True,
+            fixed_target=True,
+        )

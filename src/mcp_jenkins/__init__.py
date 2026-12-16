@@ -2,10 +2,13 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import click
 from dotenv import find_dotenv, load_dotenv
 from loguru import logger
+from requests import PreparedRequest
+from requests.exceptions import RequestException
 
 try:
     LOG_DIR = Path.home() / '.mcp_jenkins'
@@ -25,6 +28,39 @@ def _load_env_file(ctx: click.Context, param: click.Parameter, value: str | None
     return value
 
 
+def _validate_fixed_target_url(url: str) -> None:
+    error = '--fixed-target requires an absolute HTTPS Jenkins base URL without credentials, a query, or a fragment.'
+    try:
+        parts = urlsplit(url)
+        # Check that the URL is also usable by the HTTP client before starting the server.
+        PreparedRequest().prepare_url(url, None)
+        port = parts.port
+    except (ValueError, RequestException) as exc:
+        raise click.BadParameter(error, param_hint='--jenkins-url') from exc
+
+    if (
+        parts.scheme != 'https'
+        or not parts.hostname
+        or parts.username is not None
+        or port == 0
+        or any(char.isspace() or not char.isprintable() or char in '\\?#' for char in url)
+    ):
+        raise click.BadParameter(error, param_hint='--jenkins-url')
+
+
+def _validate_fixed_target(url: str, username: str | None, transport: str, *, verify_ssl: bool) -> None:
+    if transport != 'streamable-http':
+        msg = '--fixed-target requires --transport streamable-http.'
+        raise click.UsageError(msg)
+    _validate_fixed_target_url(url)
+    if not username or not username.strip():
+        msg = '--fixed-target requires --jenkins-username or JENKINS_USERNAME.'
+        raise click.UsageError(msg)
+    if not verify_ssl:
+        msg = '--fixed-target requires Jenkins TLS verification.'
+        raise click.UsageError(msg)
+
+
 @click.command()
 @click.option(
     '--env-file',
@@ -40,6 +76,11 @@ def _load_env_file(ctx: click.Context, param: click.Parameter, value: str | None
 @click.option('--jenkins-username', required=False, envvar='JENKINS_USERNAME')
 @click.option('--jenkins-password', required=False, envvar='JENKINS_PASSWORD')
 @click.option('--jenkins-timeout', default=5, envvar='JENKINS_TIMEOUT')
+@click.option(
+    '--fixed-target',
+    is_flag=True,
+    help='Use a configured HTTPS Jenkins URL, username, and a token header on every Streamable HTTP request.',
+)
 @click.option(
     '--jenkins-verify-ssl/--no-jenkins-verify-ssl',
     default=True,
@@ -79,10 +120,11 @@ def _load_env_file(ctx: click.Context, param: click.Parameter, value: str | None
     help='Port to listen on for SSE or Streamable HTTP transport',
 )
 def main(
-    jenkins_url: str,
-    jenkins_username: str,
-    jenkins_password: str,
+    jenkins_url: str | None,
+    jenkins_username: str | None,
+    jenkins_password: str | None,
     jenkins_timeout: int,
+    fixed_target: bool,  # noqa: FBT001
     jenkins_verify_ssl: bool,  # noqa: FBT001
     read_only: bool,  # noqa: FBT001
     tool_regex: str,
@@ -95,9 +137,12 @@ def main(
         os.environ['jenkins_url'] = jenkins_url
     if jenkins_username:
         os.environ['jenkins_username'] = jenkins_username
-    if jenkins_password:
+    if fixed_target:
+        _validate_fixed_target(jenkins_url or '', jenkins_username, transport, verify_ssl=jenkins_verify_ssl)
+    elif jenkins_password:
         os.environ['jenkins_password'] = jenkins_password
 
+    os.environ['jenkins_fixed_target'] = str(fixed_target).lower()
     os.environ['jenkins_timeout'] = str(jenkins_timeout)
     os.environ['jenkins_verify_ssl'] = str(jenkins_verify_ssl).lower()
     os.environ['jenkins_session_singleton'] = str(jenkins_session_singleton).lower()
