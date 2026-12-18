@@ -10,6 +10,8 @@ from loguru import logger
 from requests import PreparedRequest
 from requests.exceptions import RequestException
 
+from mcp_jenkins.toolsets import resolve_tool_names, resolve_toolsets
+
 try:
     LOG_DIR = Path.home() / '.mcp_jenkins'
     logger.add(LOG_DIR / 'log.log', rotation='10 MB')
@@ -94,6 +96,21 @@ def _validate_fixed_target(url: str, username: str | None, transport: str, *, ve
     help='Whether to run in read-only mode, default is False',
 )
 @click.option(
+    '--toolsets',
+    envvar='JENKINS_TOOLSETS',
+    help='Comma-separated toolsets to enable, such as ci or ci,artifacts. Defaults to all.',
+)
+@click.option(
+    '--include-tools',
+    envvar='JENKINS_INCLUDE_TOOLS',
+    help='Comma-separated tool names to add to the selected toolsets.',
+)
+@click.option(
+    '--enabled-tools',
+    envvar='JENKINS_ENABLED_TOOLS',
+    help='Comma-separated tool names to enable. Combines with --toolsets and --read-only.',
+)
+@click.option(
     '--tool-regex',
     default='',
     help='(Deprecated) Regex pattern to enable specific tools',
@@ -139,6 +156,9 @@ def main(
     fixed_target: bool,  # noqa: FBT001
     jenkins_verify_ssl: bool,  # noqa: FBT001
     read_only: bool,  # noqa: FBT001
+    toolsets: str | None,
+    include_tools: str | None,
+    enabled_tools: str | None,
     tool_regex: str,
     jenkins_session_singleton: bool,  # noqa: FBT001
     transport: str,
@@ -157,6 +177,27 @@ def main(
             origin(value)
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
+
+    try:
+        tool_names = resolve_toolsets(toolsets)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint='--toolsets') from exc
+
+    try:
+        included_names = resolve_tool_names(include_tools)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint='--include-tools') from exc
+
+    try:
+        enabled_names = resolve_tool_names(enabled_tools)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint='--enabled-tools') from exc
+
+    if tool_names is not None and included_names is not None:
+        tool_names |= included_names
+    if enabled_names is not None:
+        tool_names = enabled_names if tool_names is None else tool_names & enabled_names
+
     if jenkins_url:
         os.environ['jenkins_url'] = jenkins_url
     if jenkins_username:
@@ -176,8 +217,10 @@ def main(
     mcp.allowed_hosts = allowed_hosts or None
     mcp.allowed_origins = allowed_origins
 
-    if read_only:
-        mcp.enable(tags={'read'}, only=True)
+    if tool_names is not None or read_only:
+        mcp.disable(components={'tool'})
+        if tool_names is None or tool_names:
+            mcp.enable(names=tool_names, tags={'read'} if read_only else None, components={'tool'})
 
     if tool_regex:
         logger.warning('The [--tool-regex] option is deprecated and will be removed in future versions.')
