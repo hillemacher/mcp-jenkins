@@ -92,7 +92,10 @@ def fixed_target_http(server):
     result = CliRunner().invoke(main, [*FIXED_TARGET_ARGS, '--read-only'])
     assert result.exit_code == 0, result.output
 
-    with TestClient(server.http_app(transport='streamable-http', json_response=True, stateless_http=False)) as client:
+    with TestClient(
+        server.http_app(transport='streamable-http', json_response=True, stateless_http=False),
+        base_url='http://localhost',
+    ) as client:
         yield client
 
 
@@ -173,3 +176,28 @@ def test_fixed_target_isolates_tokens_within_one_mcp_session(fixed_target_http, 
         assert client.timeout == 9
         assert client._session.auth == HTTPBasicAuth('ci-reader', token)
         assert client._session.verify is True
+
+
+def test_fixed_target_stateless_initialization(server):
+    result = CliRunner().invoke(main, ['--transport', 'streamable-http', '--fixed-target'])
+    assert result.exit_code == 0, result.output
+    payload = {
+        'jsonrpc': '2.0',
+        'id': 1,
+        'method': 'initialize',
+        'params': {'protocolVersion': '2025-11-25', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}},
+    }
+    with TestClient(
+        server.http_app(transport='streamable-http', json_response=True, stateless_http=True),
+        base_url='http://localhost',
+    ) as client:
+        headers = {'accept': 'application/json, text/event-stream'}
+        assert client.post('/mcp', headers=headers, json=payload).status_code == 401
+        headers['x-jenkins-password'] = 'token'
+        assert (
+            client.post('/mcp', headers={**headers, 'origin': 'https://evil.example'}, json=payload).status_code == 403
+        )
+        response = client.post('/mcp', headers=headers, json=payload)
+        assert response.status_code == 200
+        assert 'result' in response.json()
+        assert 'mcp-session-id' not in response.headers

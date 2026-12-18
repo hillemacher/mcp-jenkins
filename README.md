@@ -45,6 +45,9 @@ uvx mcp-jenkins --transport streamable-http
 | `--transport`                                                | Transport method to use for communication. Options are `stdio`, `sse` or `streamable-http`. Default is `stdio`. | No       |
 | `--host`                                                     | Host address for `streamable-http` transport. Default is `0.0.0.0`                                              | No       |
 | `--port`                                                     | Port number for `streamable-http` transport. Default is `9887`.                                                 | No       |
+| `--allowed-host`                                             | Allowed Streamable HTTP Host authority, including port; repeat for each value. Replaces the loopback defaults. | No |
+| `--allowed-origin`                                           | Allowed Streamable HTTP Origin; repeat for each value. The default allows no supplied Origin. | No |
+| `--proxy-headers/--no-proxy-headers`                         | Enable or disable Uvicorn's forwarded-header processing. Default is enabled for Uvicorn's trusted proxies. | No |
 
 ## Environment Variables / .env file
 
@@ -79,6 +82,23 @@ Send the Jenkins API token for that username in `X-Jenkins-Password` on every `/
 Jenkins redirects must stay on the configured HTTPS origin, with the same hostname and effective port. Each allowed hop uses the current request's token. Artifact downloads that redirect to a separate host fail in fixed-target mode.
 
 See the [read-only Docker example](docker/DOCKER.md#fixed-target-streamable-http-behind-a-reverse-proxy) for authenticating MCP callers at a reverse proxy and injecting the token.
+
+### Streamable HTTP Host and Origin policy
+
+Streamable HTTP checks the inbound `Host` on all HTTP routes, including `/healthz`. By default it accepts `localhost`, `127.0.0.1`, and `[::1]` with any port. Use repeated `--allowed-host` options to replace this default with exact host and port entries; a hostname without a port matches only a Host without a port. A missing or unexpected Host is rejected. Requests without an `Origin` are accepted; a supplied Origin is rejected with HTTP 403 unless it matches a repeated `--allowed-origin` option by scheme, host, and effective port. This applies in both regular and fixed-target modes.
+
+For direct local use with the three permitted authorities and no permitted browser origins:
+
+```bash
+FASTMCP_STATELESS_HTTP=true FASTMCP_JSON_RESPONSE=true mcp-jenkins \
+  --transport streamable-http --fixed-target --read-only \
+  --jenkins-url https://jenkins.example.com --jenkins-username ci-reader \
+  --host 0.0.0.0 --port 9004 --no-proxy-headers \
+  --allowed-host host.docker.internal:9004 \
+  --allowed-host localhost:9004 --allowed-host 127.0.0.1:9004
+```
+
+Supply the real Jenkins URL and username. Fixed-target requests still require `X-Jenkins-Password` on each MCP request. No `--allowed-origin` options means every supplied Origin is rejected. Uvicorn normally processes `X-Forwarded-For` and `X-Forwarded-Proto` from trusted peers (by default loopback); `--no-proxy-headers` disables that processing. Behind a proxy, configure trusted proxies and ensure it forwards the intended Host header. A container health probe must use an allowed Host.
 
 ## Configuration and Usage
 

@@ -8,6 +8,7 @@ from starlette.responses import PlainTextResponse
 
 from mcp_jenkins.core import AuthMiddleware, LifespanContext, lifespan
 from mcp_jenkins.core.lifespan import fixed_target_enabled
+from mcp_jenkins.core.transport_security import TransportSecurityMiddleware
 
 __all__ = ['mcp']
 
@@ -27,6 +28,15 @@ class JenkinsMCP(FastMCP[LifespanContext]):
         jenkins_auth_mw = ASGIMiddleware(AuthMiddleware, fixed_target_path=fixed_target_path)
 
         final_middleware_list = [jenkins_auth_mw]
+        if transport in ('http', 'streamable-http'):
+            final_middleware_list.insert(
+                0,
+                ASGIMiddleware(
+                    TransportSecurityMiddleware,
+                    allowed_hosts=getattr(self, 'allowed_hosts', None),
+                    allowed_origins=getattr(self, 'allowed_origins', ()),
+                ),
+            )
         if middleware:
             final_middleware_list.extend(middleware)
 

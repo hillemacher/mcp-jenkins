@@ -115,6 +115,18 @@ def _validate_fixed_target(url: str, username: str | None, transport: str, *, ve
     help='Host to bind to for SSE or Streamable HTTP transport',
 )  # noqa: S104
 @click.option(
+    '--allowed-host',
+    'allowed_hosts',
+    multiple=True,
+    help='Allowed HTTP Host, including port; repeat to build the list.',
+)
+@click.option(
+    '--allowed-origin', 'allowed_origins', multiple=True, help='Allowed HTTP Origin; repeat to build the list.'
+)
+@click.option(
+    '--proxy-headers/--no-proxy-headers', default=True, help='Trust forwarded headers from Uvicorn trusted proxies.'
+)
+@click.option(
     '--port',
     default=9887,
     help='Port to listen on for SSE or Streamable HTTP transport',
@@ -131,8 +143,20 @@ def main(
     jenkins_session_singleton: bool,  # noqa: FBT001
     transport: str,
     host: str,
+    allowed_hosts: tuple[str, ...],
+    allowed_origins: tuple[str, ...],
+    proxy_headers: bool,  # noqa: FBT001
     port: int,
 ) -> None:
+    from mcp_jenkins.core.transport_security import authority, origin
+
+    try:
+        for value in allowed_hosts:
+            authority(value)
+        for value in allowed_origins:
+            origin(value)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
     if jenkins_url:
         os.environ['jenkins_url'] = jenkins_url
     if jenkins_username:
@@ -149,6 +173,9 @@ def main(
 
     from mcp_jenkins.server import mcp
 
+    mcp.allowed_hosts = allowed_hosts or None
+    mcp.allowed_origins = allowed_origins
+
     if read_only:
         mcp.enable(tags={'read'}, only=True)
 
@@ -158,7 +185,8 @@ def main(
     if transport == 'stdio':
         asyncio.run(mcp.run_async(transport=transport))
     elif transport in ('sse', 'streamable-http'):
-        asyncio.run(mcp.run_async(transport=transport, host=host, port=port))
+        kwargs = {} if proxy_headers else {'uvicorn_config': {'proxy_headers': False}}
+        asyncio.run(mcp.run_async(transport=transport, host=host, port=port, **kwargs))
 
 
 if __name__ == '__main__':
