@@ -1,7 +1,7 @@
 [project]
 name = "mcp-jenkins"
-version = "3.6.0"
-description = "The Model Context Protocol (MCP) is an open-source implementation that bridges Jenkins with AI language models following Anthropic's MCP specification. This project enables secure, contextual AI interactions with Jenkins tools while maintaining data privacy and security."
+version = "4.0.0"
+description = "Model Context Protocol server for Jenkins integration."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

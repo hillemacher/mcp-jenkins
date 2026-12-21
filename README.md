@@ -1,34 +1,29 @@
 # MCP Jenkins
-![PyPI Version](https://img.shields.io/pypi/v/mcp-jenkins)
-[![PyPI Downloads](https://static.pepy.tech/badge/mcp-jenkins)](https://pepy.tech/projects/mcp-jenkins)
-[![test](https://github.com/lanbaoshen/mcp-jenkins/actions/workflows/test.yml/badge.svg)](https://github.com/lanbaoshen/mcp-jenkins/actions/workflows/test.yml/badge.svg)
-[![codecov](https://codecov.io/gh/lanbaoshen/mcp-jenkins/branch/master/graph/badge.svg)](https://codecov.io/gh/lanbaoshen/mcp-jenkins)
-![License](https://img.shields.io/github/license/lanbaoshen/mcp-jenkins)
+[![Tests](https://github.com/hillemacher/mcp-jenkins/actions/workflows/test.yml/badge.svg)](https://github.com/hillemacher/mcp-jenkins/actions/workflows/test.yml)
+![License](https://img.shields.io/github/license/hillemacher/mcp-jenkins)
 
-The Model Context Protocol (MCP) is an open-source implementation that bridges Jenkins with AI language models following Anthropic's MCP specification. This project enables secure, contextual AI interactions with Jenkins tools while maintaining data privacy and security.
+MCP Jenkins exposes Jenkins operations through the Model Context Protocol (MCP). This repository is a fork of [the upstream MCP Jenkins project](https://github.com/lanbaoshen/mcp-jenkins).
 
 ## Installation
-Choose one of these installation methods:
-```
-# Using uv (recommended)
-pip install uv
-uvx mcp-jenkins
 
-# Using pip
-pip install mcp-jenkins
-mcp-jenkins
+The fork publishes its releases as container images on GHCR. Pull a specific release with:
 
-# Docker
-docker pull ghcr.io/lanbaoshen/mcp-jenkins:latest
-docker run -p 9887:9887 --rm ghcr.io/lanbaoshen/mcp-jenkins:latest --transport streamable-http
+```sh
+docker pull ghcr.io/hillemacher/mcp-jenkins:4.0.0
+docker run --rm -p 127.0.0.1:9887:9887 ghcr.io/hillemacher/mcp-jenkins:4.0.0 --transport streamable-http
 ```
+
+The `:latest` tag tracks the most recent fork release. The upstream Python package is available separately on [PyPI](https://pypi.org/project/mcp-jenkins/).
 
 ## Line Arguments
+
+The command examples use the executable from this fork. To run it from a source checkout, use `uv run mcp-jenkins`.
+
 When using command line arguments, you can specify the Jenkins server details as follows:
 
 ```shell
 # Simple streamable-http example
-uvx mcp-jenkins --transport streamable-http
+mcp-jenkins --transport streamable-http
 ```
 
 | Argument                                                     | Description                                                                                                     | Required |
@@ -66,12 +61,12 @@ JENKINS_VERIFY_SSL=true
 
 If a `.env` file is present in the current directory (or a parent directory), it is loaded automatically — no flag needed:
 ```shell
-uvx mcp-jenkins --transport streamable-http
+mcp-jenkins --transport streamable-http
 ```
 
 To load a `.env` file from a specific location, use `--env-file`:
 ```shell
-uvx mcp-jenkins --env-file /path/to/.env --transport streamable-http
+mcp-jenkins --env-file /path/to/.env --transport streamable-http
 ```
 
 CLI options take precedence over environment variables, which take precedence over values from the `.env` file.
@@ -90,79 +85,26 @@ See the [read-only Docker example](docker/DOCKER.md#fixed-target-streamable-http
 
 Streamable HTTP checks the inbound `Host` on all HTTP routes, including `/healthz`. By default it accepts `localhost`, `127.0.0.1`, and `[::1]` with any port. Use repeated `--allowed-host` options to replace this default with exact host and port entries; a hostname without a port matches only a Host without a port. A missing or unexpected Host is rejected. Requests without an `Origin` are accepted; a supplied Origin is rejected with HTTP 403 unless it matches a repeated `--allowed-origin` option by scheme, host, and effective port. This applies in both regular and fixed-target modes.
 
-For direct local use with the three permitted authorities and no permitted browser origins:
+For direct loopback use with the default Host allowlist and no permitted browser origins:
 
 ```bash
 FASTMCP_STATELESS_HTTP=true FASTMCP_JSON_RESPONSE=true mcp-jenkins \
   --transport streamable-http --fixed-target --read-only \
   --jenkins-url https://jenkins.example.com --jenkins-username ci-reader \
-  --host 0.0.0.0 --port 9004 --no-proxy-headers \
-  --allowed-host host.docker.internal:9004 \
-  --allowed-host localhost:9004 --allowed-host 127.0.0.1:9004
+  --host 127.0.0.1 --port 9004 --no-proxy-headers
 ```
 
 Supply the real Jenkins URL and username. Fixed-target requests still require `X-Jenkins-Password` on each MCP request. No `--allowed-origin` options means every supplied Origin is rejected. Uvicorn normally processes `X-Forwarded-For` and `X-Forwarded-Proto` from trusted peers (by default loopback); `--no-proxy-headers` disables that processing. Behind a proxy, configure trusted proxies and ensure it forwards the intended Host header. A container health probe must use an allowed Host.
 
 ## Configuration and Usage
 
-### Jetbrains Github Copilot
-1. Open Jetbrains Settings
-2. Navigate to Github Copilot > MCP > Configure
-3. Add the following configuration:
-```json
-{
-  "servers": {
-    "my-mcp-server": {
-      "type": "stdio",
-      "command": "uvx",
-      "args": [
-        "mcp-jenkins",
-        "--jenkins-url=xxx",
-        "--jenkins-username=xxx",
-        "--jenkins-password=xxx"
-      ]
-    }
-  }
-}
-```
+Choose the transport in your MCP client and configure the corresponding endpoint:
 
-### VSCode Copilot Chat
-1. Create `.vscode` folder with `mcp.json` file in you workspace for local setup or edit `settings.json` trough settings menu.
-2. Insert the following configuration:
-- SSE mode
-```json
-{
-    "servers": {
-        "jenkins": {
-            "url": "http://localhost:9887/sse",
-            "type": "sse"
-        }
-    }
-}
-```
-- Streamable-Http mode
-```json
-{
-    "servers": {
-        "mcp-jenkins-mcp": {
-            "autoApprove": [],
-            "disabled": false,
-            "timeout": 60,
-            "type": "streamableHttp",
-            "url": "http://localhost:9887/mcp"
-        }
-    }
-}
-```
+- **Streamable HTTP** uses `http://localhost:9887/mcp` for a local server.
+- **SSE** uses `http://localhost:9887/sse` for a local server started with `--transport sse`.
+- **stdio** launches the locally installed `mcp-jenkins --transport stdio` command. Pass Jenkins connection settings through the client's environment configuration.
 
-Run the Jenkins MCP server with the following command:
-```shell
-uvx mcp-jenkins \
-  --jenkins-url xxx \
-  --jenkins-username xxx  \
-  --jenkins-password xxx \
-  --transport sse
-```
+When upgrading a remote Streamable HTTP deployment to 4.0.0, configure the exact Host authority forwarded by the proxy using `--allowed-host`. If a browser sends an Origin, configure it with `--allowed-origin`. Ensure health probes also send an allowed Host.
 
 ## Health Check Endpoint
 
@@ -172,7 +114,7 @@ When running with `--transport streamable-http` or `--transport sse`, the server
 GET /healthz  ->  200 OK
 ```
 
-It always returns `200` and bypasses the `x-jenkins-*` auth headers, so it is safe to use directly as a Kubernetes liveness/readiness probe without any Jenkins credentials. Example probe:
+With an allowed Host and Origin, it returns `200` and bypasses the `x-jenkins-*` auth headers, so it is safe to use directly as a Kubernetes liveness/readiness probe without any Jenkins credentials. Example probe:
 
 ```yaml
 livenessProbe:
@@ -191,8 +133,8 @@ Select toolsets to reduce the tool definitions sent to MCP clients. `ci` enables
 (16 tools). Add `--read-only` to restrict the selection to read tools (13 in `ci`).
 
 ```shell
-uvx mcp-jenkins --toolsets ci,artifacts --read-only
-JENKINS_TOOLSETS=ci uvx mcp-jenkins --transport streamable-http
+mcp-jenkins --toolsets ci,artifacts --read-only
+JENKINS_TOOLSETS=ci mcp-jenkins --transport streamable-http
 ```
 
 `JENKINS_TOOLSETS` can also be set in `.env`. If neither the CLI nor `JENKINS_TOOLSETS` supplies a
@@ -207,8 +149,8 @@ case-sensitive. Surrounding whitespace and duplicate names are ignored, and unkn
 list entries cause a startup error. An unset or empty environment variable applies no per-tool filter.
 
 ```shell
-uvx mcp-jenkins --enabled-tools get_build,get_build_console_output
-JENKINS_ENABLED_TOOLS=get_build,stop_build uvx mcp-jenkins --toolsets ci --read-only
+mcp-jenkins --enabled-tools get_build,get_build_console_output
+JENKINS_ENABLED_TOOLS=get_build,stop_build mcp-jenkins --toolsets ci --read-only
 ```
 
 The second example exposes only `get_build`. Filters with no tools in common expose an empty tool list.
@@ -217,7 +159,7 @@ To add individual tools to selected toolsets, use `--include-tools` or `JENKINS_
 This uses the same name validation and configuration precedence as `--enabled-tools`.
 
 ```shell
-uvx mcp-jenkins --toolsets builds --include-tools get_queue_item --read-only
+mcp-jenkins --toolsets builds --include-tools get_queue_item --read-only
 ```
 
 This exposes the read tools in `builds` plus `get_queue_item`. The server adds the named tools to the

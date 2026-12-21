@@ -37,13 +37,13 @@ FROM python:3.14-alpine AS base
 # https://github.com/opencontainers/image-spec/blob/main/annotations.md
 LABEL org.opencontainers.image.title="MCP Jenkins" \
       org.opencontainers.image.description="Model Context Protocol server for Jenkins integration with AI language models" \
-      org.opencontainers.image.version="3.6.0" \
-      org.opencontainers.image.vendor="lanbaoshen" \
+      org.opencontainers.image.version="4.0.0" \
+      org.opencontainers.image.vendor="mcp-jenkins" \
       org.opencontainers.image.authors="lanbaoshen@icloud.com" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.url="https://github.com/CharlieTheLionheart/mcp-jenkins" \
-      org.opencontainers.image.source="https://github.com/CharlieTheLionheart/mcp-jenkins" \
-      org.opencontainers.image.documentation="https://github.com/CharlieTheLionheart/mcp-jenkins/blob/master/docker/DOCKER.md"
+      org.opencontainers.image.url="https://github.com/hillemacher/mcp-jenkins" \
+      org.opencontainers.image.source="https://github.com/hillemacher/mcp-jenkins" \
+      org.opencontainers.image.documentation="https://github.com/hillemacher/mcp-jenkins/blob/master/docker/DOCKER.md"
 
 # Security-focused labels
 LABEL security.non-root="true" \

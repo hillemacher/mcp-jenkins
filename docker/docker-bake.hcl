@@ -47,9 +47,9 @@ target "mcp-jenkins" {
   labels = {
     "org.opencontainers.image.title" = "MCP Jenkins"
     "org.opencontainers.image.description" = "Model Context Protocol (MCP) implementation for Jenkins"
-    "org.opencontainers.image.vendor" = "lanbaoshen"
+    "org.opencontainers.image.vendor" = "mcp-jenkins"
     "org.opencontainers.image.licenses" = "MIT"
-    "org.opencontainers.image.source" = "https://github.com/lanbaoshen/mcp-jenkins"
+    "org.opencontainers.image.source" = "https://github.com/hillemacher/mcp-jenkins"
   }
 }
 

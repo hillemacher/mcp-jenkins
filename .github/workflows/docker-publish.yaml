@@ -11,6 +11,7 @@ env:
 
 jobs:
   build-and-push:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -19,6 +20,29 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Set up Python
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Read the release version
+        id: version
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          import re
+          import tomllib
+
+          with open('pyproject.toml', 'rb') as project:
+              version = tomllib.load(project)['project']['version']
+          if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+              raise SystemExit('Expected a stable version in pyproject.toml.')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'version={version}', file=output)
+          PYTHON
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -40,8 +64,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            # Create 'master' tag on push to master branch
-            type=ref,event=branch,branch=master
+            type=raw,value=${{ steps.version.outputs.version }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' }}
             # Create 'X.Y.Z', 'X.Y', 'X' tags on tag push (e.g., v1.2.3 -> 1.2.3, 1.2, 1)
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -52,7 +76,7 @@ jobs:
             org.opencontainers.image.title=MCP Jenkins
             org.opencontainers.image.description=Model Context Protocol server for Jenkins integration
             org.opencontainers.image.vendor=mcp-jenkins
-            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version || github.ref_name }}
 
       - name: Build and push Docker image
         id: build
