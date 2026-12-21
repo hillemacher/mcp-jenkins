@@ -7,12 +7,14 @@ on:
       - src/**
       - pyproject.toml
       - tests/**
+      - .github/workflows/test.yml
   pull_request:
     branches: [ master ]
     paths:
       - src/**
       - pyproject.toml
       - tests/**
+      - .github/workflows/test.yml
   workflow_dispatch:
 
 jobs:
@@ -28,7 +30,7 @@ jobs:
       - name: "Set up Python"
         uses: actions/setup-python@v7
         with:
-          python-version-file: "pyproject.toml"
+          python-version: "3.14"
 
       - name: Install the project
         run: uv sync --all-extras --dev
