@@ -3,7 +3,17 @@ from requests import HTTPError
 from requests.auth import HTTPBasicAuth
 
 from mcp_jenkins.jenkins import Jenkins, PendingInputsUnavailableError
-from mcp_jenkins.jenkins.model.build import Artifact, Build, BuildReplay, PendingInput
+from mcp_jenkins.jenkins.model.build import (
+    BUILD_DETAILS_MAX_ACTIONS,
+    BUILD_DETAILS_MAX_CAUSES,
+    BUILD_DETAILS_MAX_CHANGE_SETS,
+    BUILD_DETAILS_MAX_COMMITS,
+    BUILD_DETAILS_MAX_TEXT_LENGTH,
+    Artifact,
+    Build,
+    BuildReplay,
+    PendingInput,
+)
 from mcp_jenkins.jenkins.model.item import (
     Folder,
     FreeStyleProject,
@@ -59,6 +69,112 @@ class TestAuth:
 
 def test_endpoint_url(jenkins):
     assert jenkins.endpoint_url('/api/json') == jenkins.endpoint_url('api/json') == 'https://example.com/api/json'
+
+
+class TestBuildDetails:
+    def test_pipeline_causes_and_changes(self, jenkins, mock_session):
+        response = mock_session.request.return_value
+        response.json.return_value = {
+            'actions': [
+                {},
+                {'causes': [{'_class': 'hudson.triggers.TimerTrigger$TimerTriggerCause', 'shortDescription': 'Timer'}]},
+                {
+                    'causes': [
+                        {'_class': 'hudson.model.Cause$UpstreamCause', 'upstreamProject': 'app', 'upstreamBuild': 10},
+                        {'_class': 'plugin.CustomCause', 'otherField': 'ignored'},
+                        {'shortDescription': 'Description only'},
+                    ],
+                },
+            ],
+            'changeSets': [
+                {'kind': 'git', 'items': [{'commitId': 'abc', 'msg': 'Update'}]},
+                {'items': [{'id': 'def', 'comment': 'Fix'}, {'commitId': 'ghi'}]},
+            ],
+        }
+
+        assert jenkins.get_build_details(fullname='folder/my job', number=7).model_dump(exclude_none=True) == {
+            'number': 7,
+            'causes': [
+                {'class_': 'hudson.triggers.TimerTrigger$TimerTriggerCause', 'shortDescription': 'Timer'},
+                {'class_': 'hudson.model.Cause$UpstreamCause', 'upstreamProject': 'app', 'upstreamBuild': 10},
+                {'class_': 'plugin.CustomCause'},
+                {'shortDescription': 'Description only'},
+            ],
+            'changeSets': [
+                {'kind': 'git', 'items': [{'commitId': 'abc', 'msg': 'Update'}]},
+                {'items': [{'commitId': 'def', 'msg': 'Fix'}, {'commitId': 'ghi'}]},
+            ],
+            'causesTruncated': False,
+            'changeSetsTruncated': False,
+            'textTruncated': False,
+        }
+        mock_session.request.assert_called_once_with(
+            method='GET',
+            url='https://example.com/job/folder/job/my job/7/api/json',
+            params={
+                'tree': 'actions[causes[_class,shortDescription,upstreamProject,upstreamBuild]{0,101}]{0,101},'
+                'changeSet[kind,items[commitId,id,msg,comment]{0,51}],'
+                'changeSets[kind,items[commitId,id,msg,comment]{0,51}]{0,21}',
+            },
+            headers=None,
+            data=None,
+            timeout=75,
+        )
+
+    @pytest.mark.parametrize(
+        ('payload', 'expected'),
+        [
+            ({}, []),
+            ({'actions': None, 'changeSets': [], 'changeSet': None}, []),
+            ({'changeSet': {'kind': 'git', 'items': []}}, []),
+            ({'changeSet': {'items': [{'commitId': 'abc'}]}}, [{'items': [{'commitId': 'abc'}]}]),
+        ],
+    )
+    def test_freestyle_and_empty_builds(self, jenkins, mock_session, payload, expected):
+        mock_session.request.return_value.json.return_value = payload
+        result = jenkins.get_build_details(fullname='job', number=1).model_dump(exclude_none=True)
+        assert result['changeSets'] == expected
+        assert result['causes'] == []
+        assert result['changeSetsTruncated'] is False
+
+    @pytest.mark.parametrize('extra', [0, 1])
+    def test_preview_limits_across_checkouts(self, jenkins, mock_session, extra):
+        commit = {'msg': 'x' * (BUILD_DETAILS_MAX_TEXT_LENGTH + extra)}
+        mock_session.request.return_value.json.return_value = {
+            'actions': [{'causes': [{'_class': 'Cause'}] * (BUILD_DETAILS_MAX_CAUSES + extra)}],
+            'changeSets': [{'items': [commit]}, {'items': [commit] * (BUILD_DETAILS_MAX_COMMITS - 1 + extra)}],
+        }
+        result = jenkins.get_build_details(fullname='job', number=1)
+        assert len(result.causes) == BUILD_DETAILS_MAX_CAUSES
+        assert [len(change_set.items) for change_set in result.changeSets] == [1, BUILD_DETAILS_MAX_COMMITS - 1]
+        assert result.changeSets[0].items[0].msg == 'x' * BUILD_DETAILS_MAX_TEXT_LENGTH
+        assert result.causesTruncated is bool(extra)
+        assert result.changeSetsTruncated is bool(extra)
+        assert result.textTruncated is bool(extra)
+
+    def test_outer_array_limits(self, jenkins, mock_session):
+        mock_session.request.return_value.json.return_value = {
+            'actions': [{}] * BUILD_DETAILS_MAX_ACTIONS + [{'causes': [{'_class': 'Cause'}]}],
+            'changeSets': [{'items': [{'commitId': 'abc'}]}] * (BUILD_DETAILS_MAX_CHANGE_SETS + 1),
+        }
+        result = jenkins.get_build_details(fullname='job', number=1)
+        assert not result.causes
+        assert result.causesTruncated
+        assert len(result.changeSets) == BUILD_DETAILS_MAX_CHANGE_SETS
+        assert result.changeSetsTruncated
+
+    @pytest.mark.parametrize('status', [401, 403, 404, 500])
+    def test_http_errors(self, jenkins, mock_session, status):
+        response = mock_session.request.return_value
+        response.raise_for_status.side_effect = HTTPError(str(status))
+        with pytest.raises(HTTPError, match=str(status)):
+            jenkins.get_build_details(fullname='job', number=1)
+        response.json.assert_not_called()
+
+    def test_invalid_payload(self, jenkins, mock_session):
+        mock_session.request.return_value.json.return_value = []
+        with pytest.raises(ValueError, match='Expected a Jenkins build details object'):
+            jenkins.get_build_details(fullname='job', number=1)
 
 
 class TestRequest:

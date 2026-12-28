@@ -12,7 +12,17 @@ from requests.auth import HTTPBasicAuth
 from requests.exceptions import HTTPError, InvalidURL, RequestException
 
 from mcp_jenkins.jenkins import rest_endpoint
-from mcp_jenkins.jenkins.model.build import Artifact, Build, BuildReplay, PendingInput
+from mcp_jenkins.jenkins.model.build import (
+    BUILD_DETAILS_MAX_ACTIONS,
+    BUILD_DETAILS_MAX_CAUSES,
+    BUILD_DETAILS_MAX_CHANGE_SETS,
+    BUILD_DETAILS_MAX_COMMITS,
+    Artifact,
+    Build,
+    BuildDetails,
+    BuildReplay,
+    PendingInput,
+)
 from mcp_jenkins.jenkins.model.item import (
     FreeStyleProject,
     ItemType,
@@ -375,6 +385,25 @@ class Jenkins:
             rest_endpoint.BUILD(job_path=job_path, number=number, depth=depth),
         )
         return Build.model_validate(response.json())
+
+    def get_build_details(self, *, fullname: str, number: int) -> BuildDetails:
+        """Read a bounded preview of build causes and recorded SCM changes."""
+        # Stapler range ends are exclusive. Request one extra element to detect truncation.
+        causes = f'causes[_class,shortDescription,upstreamProject,upstreamBuild]{{0,{BUILD_DETAILS_MAX_CAUSES + 1}}}'
+        # Exporting Git commit authors can create or update Jenkins user records.
+        items = f'items[commitId,id,msg,comment]{{0,{BUILD_DETAILS_MAX_COMMITS + 1}}}'
+        tree = (
+            f'actions[{causes}]{{0,{BUILD_DETAILS_MAX_ACTIONS + 1}}},'
+            f'changeSet[kind,{items}],'
+            f'changeSets[kind,{items}]{{0,{BUILD_DETAILS_MAX_CHANGE_SETS + 1}}}'
+        )
+        response = self.request(
+            'GET',
+            rest_endpoint.BUILD_DETAILS(job_path=self._job_path(fullname), number=number),
+            params={'tree': tree},
+            crumb=False,
+        )
+        return BuildDetails.from_jenkins(number, response.json())
 
     def get_build_console_output(
         self,

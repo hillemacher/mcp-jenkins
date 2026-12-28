@@ -130,7 +130,7 @@ Note: this is a liveness check only — it does not verify connectivity to the u
 ## Toolsets
 
 Select toolsets to reduce the tool definitions sent to MCP clients. `ci` enables `jobs,builds,queue`
-(16 tools). Add `--read-only` to restrict the selection to read tools (13 in `ci`).
+(17 tools). Add `--read-only` to restrict the selection to read tools (14 in `ci`).
 
 ```shell
 mcp-jenkins --toolsets ci,artifacts --read-only
@@ -177,6 +177,7 @@ If the base selection is `all` or no toolsets are specified, it already includes
 | `builds` | `build_item` | Build a item. |
 | `builds` | `get_running_builds` | Get all currently running builds in Jenkins. |
 | `builds` | `get_build` | Get a specific build by job name and build number. |
+| `builds` | `get_build_details` | Get build trigger causes and a bounded preview of recorded SCM changes. |
 | `builds` | `get_build_scripts` | Get scripts associated with a specific build. |
 | `builds` | `get_build_console_output` | Get the console output of a specific build. |
 | `builds` | `get_build_parameters` | Get the parameters of a specific build. |
@@ -206,6 +207,13 @@ If the base selection is `all` or no toolsets are specified, it already includes
 | `plugins` | `get_plugins_with_updates` | Get plugins that have available updates. |
 | `plugins` | `get_plugin_dependency_graph` | Get dependency graph for a plugin in Graphviz format. |
 | `script_console` | `run_groovy_script` | Execute an arbitrary Groovy script on Jenkins. |
+
+`get_build_details` takes a job full name and an optional build number. It uses the latest build when the
+number is omitted. It returns up to 100 causes from the first 100 actions, and up to 50 commits across
+the first 20 change sets in Jenkins order. The `causesTruncated`, `changeSetsTruncated`, and `textTruncated`
+flags indicate when the preview hit a limit. Individual text fields are capped at 1,000 characters.
+Empty lists mean Jenkins supplied no records for that part of the preview. Jenkins request failures
+surface as tool errors. The tool is available in `builds` and `ci` with `--read-only`.
 
 Note: `get_pending_inputs` reads the `wfapi` endpoint served by the `pipeline-rest-api` plugin (bundled with
 `pipeline-stage-view`). `submit_input` only needs that plugin when `input_id` is omitted — pass `input_id`

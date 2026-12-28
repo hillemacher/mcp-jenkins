@@ -2,7 +2,7 @@ import pytest
 from requests.exceptions import HTTPError
 
 from mcp_jenkins.jenkins import PendingInputsUnavailableError
-from mcp_jenkins.jenkins.model.build import Artifact, Build, BuildReplay, PendingInput
+from mcp_jenkins.jenkins.model.build import Artifact, Build, BuildDetails, BuildReplay, PendingInput
 from mcp_jenkins.server import build
 
 
@@ -38,6 +38,35 @@ async def test_get_build(mock_jenkins, mocker):
         'building': False,
         'timestamp': 1234567890,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('number', [None, 42])
+async def test_get_build_details(mock_jenkins, mocker, number):
+    mock_jenkins.get_last_build_number.return_value = 42
+    mock_jenkins.get_build_details.return_value = BuildDetails.from_jenkins(42, {})
+
+    assert await build.get_build_details(mocker.Mock(), fullname='folder/job', number=number) == {
+        'number': 42,
+        'causes': [],
+        'changeSets': [],
+        'causesTruncated': False,
+        'changeSetsTruncated': False,
+        'textTruncated': False,
+    }
+    mock_jenkins.get_build_details.assert_called_once_with(fullname='folder/job', number=42)
+    if number is None:
+        mock_jenkins.get_last_build_number.assert_called_once_with(fullname='folder/job')
+    else:
+        mock_jenkins.get_last_build_number.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_get_build_details_no_build(mock_jenkins, mocker):
+    mock_jenkins.get_last_build_number.return_value = None
+    with pytest.raises(ValueError, match='No build found'):
+        await build.get_build_details(mocker.Mock(), fullname='folder/job')
+    mock_jenkins.get_build_details.assert_not_called()
 
 
 @pytest.mark.asyncio
