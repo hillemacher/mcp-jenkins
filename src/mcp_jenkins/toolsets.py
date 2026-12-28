@@ -6,6 +6,7 @@ TOOL_GROUPS = {
     'build_item': 'builds',
     'get_running_builds': 'builds',
     'get_build': 'builds',
+    'get_build_details': 'builds',
     'get_build_scripts': 'builds',
     'get_build_console_output': 'builds',
     'get_build_parameters': 'builds',

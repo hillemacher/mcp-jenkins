@@ -55,6 +55,22 @@ async def get_build(ctx: Context, fullname: str, number: int | None = None) -> d
 
 
 @mcp.tool(tags=['read'])
+async def get_build_details(ctx: Context, *, fullname: str, number: int | None = None) -> dict:
+    """Get build trigger causes and a bounded preview of recorded SCM changes.
+
+    Args:
+        fullname: The full name of the job, including folders.
+        number: The build number. Omit to use the job's latest build.
+
+    Returns:
+        The resolved build number, causes, change sets, and truncation flags.
+    """
+    client = jenkins(ctx)
+    number = _resolve_build_number(client, fullname, number)
+    return client.get_build_details(fullname=fullname, number=number).model_dump(exclude_none=True)
+
+
+@mcp.tool(tags=['read'])
 async def get_build_scripts(ctx: Context, fullname: str, number: int | None = None) -> list[str]:
     """Get the scripts used in a specific build in Jenkins
 

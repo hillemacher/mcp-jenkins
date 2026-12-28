@@ -33,12 +33,12 @@ async def test_toolset_registry_covers_all_registered_tools():
 @pytest.mark.parametrize(
     ('args', 'groups', 'count'),
     [
-        ([], None, 36),
-        (['--toolsets', 'all,views'], None, 36),
-        (['--read-only'], None, 29),
-        (['--toolsets', 'ci'], {'jobs', 'builds', 'queue'}, 16),
-        (['--toolsets', 'ci', '--read-only'], {'jobs', 'builds', 'queue'}, 13),
-        (['--toolsets', ' ci, artifacts,ci '], {'jobs', 'builds', 'queue', 'artifacts'}, 19),
+        ([], None, 37),
+        (['--toolsets', 'all,views'], None, 37),
+        (['--read-only'], None, 30),
+        (['--toolsets', 'ci'], {'jobs', 'builds', 'queue'}, 17),
+        (['--toolsets', 'ci', '--read-only'], {'jobs', 'builds', 'queue'}, 14),
+        (['--toolsets', ' ci, artifacts,ci '], {'jobs', 'builds', 'queue', 'artifacts'}, 20),
         (['--toolsets', 'script_console', '--read-only'], set(), 0),
     ],
 )
@@ -84,6 +84,20 @@ async def test_tool_filters_control_mcp_calls(server, mocker):
     mock_jenkins.get_item.assert_not_called()
     mock_jenkins.get_item_config.assert_not_called()
     mock_jenkins.build_item.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_build_details_available_in_read_only_ci(server, mocker):
+    jenkins = mocker.patch('mcp_jenkins.server.build.jenkins').return_value
+    jenkins.get_build_details.return_value.model_dump.return_value = {'number': 7}
+    args = ['--toolsets', 'ci', '--enabled-tools', 'get_build_details', '--read-only']
+    assert CliRunner().invoke(main, args).exit_code == 0
+
+    async with Client(server) as client:
+        assert {tool.name for tool in await client.list_tools()} == {'get_build_details'}
+        result = await client.call_tool('get_build_details', {'fullname': 'folder/job', 'number': 7})
+        assert result.is_error is False
+    jenkins.get_build_details.assert_called_once_with(fullname='folder/job', number=7)
 
 
 @pytest.mark.asyncio

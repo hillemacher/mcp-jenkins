@@ -34,6 +34,7 @@ VIEW = RestEndpoint('{view_path}/api/json?depth={depth}')
 VIEWS = RestEndpoint('api/json?tree=views[name,url]')
 
 BUILD = RestEndpoint('{job_path}/{number}/api/json?depth={depth}')
+BUILD_DETAILS = RestEndpoint('{job_path}/{number}/api/json')
 BUILD_CONSOLE_OUTPUT = RestEndpoint('{job_path}/{number}/consoleText')
 BUILD_STOP = RestEndpoint('{job_path}/{number}/stop')
 BUILD_REPLAY = RestEndpoint('{job_path}/{number}/replay')
